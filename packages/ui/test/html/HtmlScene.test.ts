@@ -6,6 +6,7 @@ import { Locator } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Effect, Schema } from "effect"
 import { Confirm } from "./fixtures/confirm.ts"
+import { Labels } from "./fixtures/labels.ts"
 import { Panes } from "./fixtures/panes.ts"
 import { Settings } from "./fixtures/settings.ts"
 
@@ -447,6 +448,22 @@ describe("HtmlScene", () => {
         browser
       )
     }).pipe(Effect.scoped))
+
+  it.effect("a click on a label's text clicks the control it labels", () =>
+    Effect.gen(function*() {
+      const scene = yield* HtmlScene.make(Labels, {})
+      scene.click("For text")
+        .click("Agree text")
+        .click("Cancelled text")
+        .click("Disabled text")
+        .click("Second")
+        .click("Inner text")
+        .click("Box text")
+        .click("Loop text")
+        .expect(log).toHaveText(
+          "for|agree:true|cancelled|disabled label|second|inner submit|box:true|mb|ma"
+        )
+    }))
 
   it.effect("a popovertarget button toggles its popover", () =>
     Effect.gen(function*() {

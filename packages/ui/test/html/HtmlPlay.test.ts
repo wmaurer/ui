@@ -6,6 +6,7 @@ import { Case, Locator, TestHost } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Clock, Effect, Exit, Schema, type Scope } from "effect"
 import { Menu } from "./fixtures/headless.ts"
+import { Labels } from "./fixtures/labels.ts"
 import { Panes } from "./fixtures/panes.ts"
 import { Settings } from "./fixtures/settings.ts"
 import { TodoItem } from "./fixtures/todos.ts"
@@ -362,6 +363,41 @@ describe("HtmlPlay", () => {
         /nothing handles "click"/
       )
     }).pipe(play))
+
+  it.effect("a click on a label's text clicks the control it labels, as the browser does", () =>
+    Effect.gen(function*() {
+      const texts = [
+        "For text",
+        "Agree text",
+        "Cancelled text",
+        "Disabled text"
+      ]
+      const browser = yield* inBrowser(Labels, async (app) => {
+        await frame()
+        for (const text of texts) {
+          const found = [...app.querySelectorAll("span, label, button")].find(
+            (element) => element.textContent === text
+          )!
+          HtmlLocator.click(found)
+        }
+      })
+      assert.strictEqual(
+        browser,
+        "for|agree:true|cancelled|disabled label"
+      )
+      yield* play(Effect.gen(function*() {
+        const p = yield* HtmlPlay.make(Labels, {})
+        for (const text of texts) yield* p.click(text)
+        yield* p.expect(log).toHaveText(browser!)
+        // happy-dom differs from the HTML spec and Chromium here.
+        for (const text of ["Second", "Inner text", "Box text", "Loop text"]) {
+          yield* p.click(text)
+        }
+        yield* p.expect(log).toHaveText(
+          `${browser}|second|inner submit|box:true|mb|ma`
+        )
+      }))
+    }))
 
   it.effect("a press the parent captures sends the release, the click and the defaults to the parent, even when the press removes the child", () =>
     Effect.gen(function*() {
