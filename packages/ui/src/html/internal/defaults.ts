@@ -251,6 +251,8 @@ export interface ClickEvent {
   readonly checks?:
     | (() => ReadonlyArray<readonly [node: Locator.Node, checked: boolean]>)
     | undefined
+  /** The rest of the plan runs only when this event is sent and not cancelled. */
+  readonly required?: boolean | undefined
 }
 
 /** @internal */
@@ -282,13 +284,93 @@ export const refuseInert = (
   }
 }
 
+const labelable: ReadonlySet<string> = new Set([
+  "button",
+  "input",
+  "meter",
+  "output",
+  "progress",
+  "select",
+  "textarea"
+])
+
+const isLabelable = (node: Locator.Node): boolean =>
+  node.tag !== undefined && labelable.has(node.tag) &&
+  (node.tag !== "input" || inputType(node) !== "hidden")
+
+/** Whether `node` is interactive content, on which a click does not activate the label around it. */
+const isInteractive = (node: Locator.Node): boolean => {
+  switch (node.tag) {
+    case "a":
+      return node.attrs?.href !== undefined
+    case "audio":
+    case "video":
+      return flag(node, "controls")
+    case "img":
+      return node.attrs?.usemap !== undefined
+    case "input":
+      return inputType(node) !== "hidden"
+    case "button":
+    case "details":
+    case "embed":
+    case "iframe":
+    case "select":
+    case "textarea":
+      return true
+    default:
+      return false
+  }
+}
+
+/** The label a click at `path[0]` activates: the innermost one, unless the click is on interactive content in it. */
+const activatedLabel = (
+  path: ReadonlyArray<Locator.Node>
+): Locator.Node | undefined => {
+  const index = path.findIndex((at) => at.tag === "label")
+  return index === -1 || path.slice(0, index).some(isInteractive)
+    ? undefined
+    : path[index]
+}
+
+const labelledControl = (
+  root: Locator.Node,
+  label: Locator.Node
+): Locator.Node | undefined => {
+  const id = label.attrs?.for
+  const control = id === undefined
+    ? Locator.elements(label).find(isLabelable)
+    : Locator.elements(root).find((at) => at.attrs?.id === id)
+  return control !== undefined && isLabelable(control) ? control : undefined
+}
+
 /** @internal */
 export const planClickDefaults = (
   root: Locator.Node,
   node: Locator.Node,
   path: ReadonlyArray<Locator.Node>,
-  description: string
+  description: string,
+  activating: ReadonlyArray<Locator.Node> = []
 ): ReadonlyArray<ClickEvent> => {
+  const label = activatedLabel(path)
+  const control = label && labelledControl(root, label)
+  if (label && control && !path.includes(control)) {
+    const controlPath = [...(pathIn(root, control) ?? [])].reverse()
+    if (activating.includes(label) || isClickDisabled(controlPath)) return []
+    const controlDescription = `the control ${description} labels`
+    return [
+      {
+        node: control,
+        description: controlDescription,
+        event: "click",
+        payload: () => scene.pointer,
+        required: true
+      },
+      ...planClickDefaults(root, control, controlPath, controlDescription, [
+        ...activating,
+        label
+      ])
+    ]
+  }
   const events: Array<ClickEvent> = []
   const later = (
     other: Locator.Node,
